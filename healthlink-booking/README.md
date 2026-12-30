@@ -52,7 +52,7 @@ In Docker the frontend reaches these under `/api/`.
 | `GET /doctors` | no | Doctors with `available_now` and `next_available`. |
 | `GET /doctors/{id}/slots?date=YYYY-MM-DD` | yes | Times that doctor and you are both free. |
 | `POST /consultations` | yes | `doctor_id`, `start` (a slot, with time zone), `type` (`chat` or `video`), `reason`. |
-| `GET /consultations` | yes | Your own: upcoming first (soonest on top), then completed and cancelled. |
+| `GET /consultations` | yes | Your own: ongoing, then scheduled (soonest on top), then completed and cancelled. |
 | `POST /consultations/{id}/cancel` | yes | Cancels your booking. |
 | `PATCH /consultations/{id}` | yes | `start` only: moves your booking to a new slot. |
 | `GET /health` | no | Health check. |
@@ -64,7 +64,7 @@ In Docker the frontend reaches these under `/api/`.
 - Today and the next 6 days. A slot that has already started cannot be booked.
 - The reason is required, trimmed, and at most 500 characters.
 - A doctor has one booking per slot, and a patient cannot hold two at the same time.
-- A consultation is `Scheduled` until its slot ends, then `Completed`.
+- A consultation is `Scheduled` until its slot starts, `Ongoing` until it ends, then `Completed`. An ongoing one can no longer be changed.
 - You can cancel or change the time of your own booking until it starts. A cancelled booking is kept, shown as `Cancelled`, and its slot is free for anyone.
 - Changing the time follows the same rules as booking. Type and reason stay as they were.
 - "Available now" means it is within working hours and the doctor's current half hour is not booked.
@@ -89,7 +89,7 @@ In Docker the frontend reaches these under `/api/`.
 - Only the time of a booking can change, not the doctor, type or reason.
 - No history of earlier times is kept.
 - "Available now" describes the current half hour. The first time you can book is the next one.
-- The page does not refresh itself; reload it to see other patients' bookings or a status change.
+- The page reloads the doctors and your consultations just after each half hour, and when you come back to the tab. Between those times, reload the page to see changes such as other patients' bookings. After the login expires, only the doctors are reloaded, so that typed text is not lost.
 - SQLite and a single server process suit a demo, not heavy traffic.
 - There is no migration tool. The one upgrade from the first version is written in `main.py`.
 

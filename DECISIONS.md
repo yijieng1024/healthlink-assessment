@@ -35,5 +35,8 @@ The main choices in this project, what else was considered, and why.
 **Login, cancel and change time were added, although not required.**
 - Why: a patient would expect them.
 
+**An `Ongoing` status was added.**
+- Why: I used the app myself and found the status confusing.
+
 **There is no doctor view.**
 - Why: this portal is for patients.

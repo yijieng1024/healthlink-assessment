@@ -15,6 +15,8 @@ HealthLink is a fictional patient portal demo.
 - After parsing, the "No." column must run from 1 to the last row with no gaps. If not, fail that document and save none of its rows.
 
 ## Booking app decisions
+- Status is `Scheduled`, `Ongoing` (from slot start to end), `Completed` or `Cancelled`.
+- Automatic refresh (each half hour, tab visible again) must never take anything away: no closed panel or row, no lost text, no jump to login.
 - Backend is one `main.py` using stdlib `sqlite3`; no ORM, no migration tool. Status and doctor availability are calculated, never stored.
 - Double booking is stopped by partial unique indexes on `(doctor_id, start)` and `(patient_id, start)` where `cancelled_at IS NULL`. `start` is always written by `stamp()` (Kuala Lumpur, ISO 8601) so equal times compare equal.
 - The patient always comes from the JWT. Never accept a patient id from the client.
