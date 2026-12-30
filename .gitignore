@@ -23,3 +23,6 @@ __pycache__/
 node_modules/
 dist/
 .angular/
+
+# scheduled run output
+*.log

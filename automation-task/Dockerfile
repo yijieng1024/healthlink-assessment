@@ -7,5 +7,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1
 # the pinned playwright package picks the matching Chromium build
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN playwright install --with-deps chromium
-COPY main.py .
+COPY main.py test_main.py ./
 ENTRYPOINT ["python", "main.py"]
