@@ -5,8 +5,7 @@ HealthLink is a fictional patient portal demo.
 ## Rules
 - `healthlink-booking/` and `automation-task/` are independent: no shared code or imports; each has its own README and dependency file.
 - Pin dependency versions.
-- Never commit PDFs, database files, `.env` files, or anything from the assessment brief.
-- Do not write any company name in code, docs or commit messages.
+- Never commit PDFs, database files, `.env` files or private documents.
 
 ## Automation data decisions
 - Each PDF table row is one approval record, not one product. The same registration number can appear again with a different status or in a later meeting.
