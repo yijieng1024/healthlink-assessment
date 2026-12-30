@@ -216,7 +216,18 @@ def iso_date(text):
     return date(int(match[4]), int(match[3]), int(match[1])).isoformat()
 
 
-def validate(rows):
+def inferred_new(row, meeting_date):
+    """A bare "PRODUCT APPROVED" is NEW only if the number (MAL + YYMM) is from the meeting
+    month and the registration date is the meeting date."""
+    yymm = meeting_date[2:4] + meeting_date[5:7]
+    return (
+        match_key(row["status"]) == match_key("PRODUCT APPROVED")
+        and row["registration_no"].startswith("MAL" + yymm)
+        and row["registration_date"] == meeting_date
+    )
+
+
+def validate(rows, meeting_date):
     """Check one document's rows and return them ready to save. Raises on the first problem."""
     if not rows:
         raise ValueError("no rows found")
@@ -239,6 +250,10 @@ def validate(rows):
         row["note"] = f"converted from Excel serial date: {', '.join(serials)}" if serials else None
         row["status_type"] = STATUS_TYPES.get(match_key(row["status"]))
         row["category_clean"] = CATEGORIES.get(match_key(row["category"]))
+        if inferred_new(row, meeting_date):
+            row["status_type"] = "NEW"
+            reason = "status_type NEW decided from registration number month and registration date = meeting date"
+            row["note"] = f"{row['note']}; {reason}" if row["note"] else reason
         key = (row["registration_no"], row["status"])
         if key in seen:
             raise ValueError(f"same registration number and status twice:\n  {seen[key]}\n  {row}")
@@ -274,7 +289,7 @@ def save(conn, document, rows):
 
 
 def warn(number, rows):
-    """Report converted dates and values that have no clean mapping."""
+    """Report row notes and values that have no clean mapping."""
     for row in rows:
         if row["note"]:
             print(f"WARNING DCA{number} row {row['row_no']}: {row['note']}")
@@ -306,7 +321,7 @@ def run(conn, links, errors, fetch, parse=parse_pdf):
             meeting_no, meeting_date, rows = parse(path)
             if meeting_no != number:
                 raise ValueError(f"PDF says meeting {meeting_no}, link says DCA{number}")
-            rows = validate(rows)
+            rows = validate(rows, meeting_date)
             save(conn, {
                 "dca_no": number,
                 "meeting_date": meeting_date,

@@ -43,12 +43,19 @@ The exit code is `0` when everything succeeded, and `1` if any document failed, 
 
 Both come from fixed lists in `main.py`, matched ignoring spaces and letter case. A value that is not listed is left empty with a warning; the document still loads. After changing a list, rebuild the database (delete `data/approvals.db` and run again).
 
-`PRODUCT APPROVED` (2 rows in DCA418) is deliberately not listed, because it does not say which type it is.
+### `PRODUCT APPROVED`
+This status does not say which type it is. It becomes `NEW` only when both are true:
+- the four digits after `MAL` (year and month) equal the meeting's year and month, and
+- the registration date equals the meeting date.
+
+Otherwise `status_type` stays empty with a warning. A decided row keeps its original `status` and says how in `note`.
+
+The month test was checked on all 24 documents up to DCA427: all 3,380 rows with an explicit new-product status matched, and none of the 9,368 COH, COS or renewal rows did. The date test is stricter: 3 rows approved by circulation in DCA410 were registered before the meeting date.
 
 ## Excel serial dates
 A date cell of exactly 5 digits is read as an Excel serial date (day 0 = 1899-12-30), so `45784` is 2025-05-07. It is accepted only if the year is 1985 to 2050 and expiry is after registration. A warning is printed and `note` keeps the original values:
 ```sql
-SELECT * FROM approvals WHERE note IS NOT NULL;
+SELECT * FROM approvals WHERE note LIKE '%Excel serial%';
 ```
 
 Why:

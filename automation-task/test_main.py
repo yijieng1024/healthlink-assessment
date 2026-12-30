@@ -21,6 +21,10 @@ def rows(*raws):
     return main.parse_tables([[HEADER, *raws]])
 
 
+def validate(parsed, meeting_date="2025-02-01"):
+    return main.validate(parsed, meeting_date)
+
+
 class CleanTest(unittest.TestCase):
     def test_line_breaks(self):
         self.assertEqual(main.clean("RENEWAL (RE-\nREGISTRATION)"), "RENEWAL (RE-REGISTRATION)")
@@ -45,15 +49,15 @@ class DerivedTest(unittest.TestCase):
     def validated(self, position, value):
         row = raw(1)
         row[position] = value
-        return main.validate(rows(row))[0]
+        return validate(rows(row))[0]
 
     def test_serial_dates(self):
         row = raw(1)
         row[7], row[8] = "45784", "47610"
-        result = main.validate(rows(row))[0]
+        result = validate(rows(row))[0]
         self.assertEqual((result["registration_date"], result["expiry_date"]), ("2025-05-07", "2030-05-07"))
         self.assertIn("registration_date=45784, expiry_date=47610", result["note"])
-        self.assertIsNone(main.validate(rows(raw(1)))[0]["note"])
+        self.assertIsNone(validate(rows(raw(1)))[0]["note"])
 
     def test_serial_date_rejected(self):
         for position, value in ((7, "10000"), (8, "99999"), (8, "40000")):  # 40000 is before registration
@@ -74,6 +78,24 @@ class DerivedTest(unittest.TestCase):
         self.assertIsNone(self.validated(5, "PRODUCT APPROVED")["status_type"])
 
 
+class InferredTypeTest(unittest.TestCase):
+    def check(self, registration, meeting_date):
+        return validate(rows(raw(1, registration, "PRODUCT APPROVED")), meeting_date)[0]
+
+    def test_new_when_month_and_date_match(self):
+        row = self.check("MAL25020001X", "2025-02-01")
+        self.assertEqual((row["status_type"], row["status"]), ("NEW", "PRODUCT APPROVED"))
+        self.assertIn("status_type NEW decided", row["note"])
+
+    def test_empty_when_either_condition_fails(self):
+        for registration, meeting_date in (
+            ("MAL24120001X", "2025-02-01"),  # number from another month
+            ("MAL25020001X", "2025-02-02"),  # registered on another day
+        ):
+            row = self.check(registration, meeting_date)
+            self.assertEqual((row["status_type"], row["note"]), (None, None))
+
+
 class TableTest(unittest.TestCase):
     def test_older_layout_matched_by_header_name(self):
         """Extra column, "Bil." instead of "No.", header on the first page only."""
@@ -92,17 +114,17 @@ class TableTest(unittest.TestCase):
 class ValidateTest(unittest.TestCase):
     def test_gap_in_numbers(self):
         with self.assertRaisesRegex(ValueError, "should be 2"):
-            main.validate(rows(raw(1), raw(3, "MAL00000003X")))
+            validate(rows(raw(1), raw(3, "MAL00000003X")))
 
     def test_empty_field(self):
         broken = raw(1)
         broken[4] = ""
         with self.assertRaisesRegex(ValueError, "manufacturer"):
-            main.validate(rows(broken))
+            validate(rows(broken))
 
     def test_repeated_key_shows_both_rows(self):
         with self.assertRaisesRegex(ValueError, r"(?s)'row_no': 1.*'row_no': 2"):
-            main.validate(rows(raw(1), raw(2)))
+            validate(rows(raw(1), raw(2)))
 
 
 class RunTest(unittest.TestCase):
@@ -127,7 +149,7 @@ class RunTest(unittest.TestCase):
         return self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
     def test_saving_is_all_or_nothing(self):
-        good = main.validate(rows(raw(1)))
+        good = validate(rows(raw(1)))
         document = dict(dca_no=999, meeting_date="2025-01-01", url="u", filename="f",
                         sha256="s", row_count=2, processed_at="t")
         with self.assertRaises(sqlite3.IntegrityError):
