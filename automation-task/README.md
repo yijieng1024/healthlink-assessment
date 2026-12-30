@@ -95,3 +95,6 @@ schtasks /Create /TN "dca-approvals" /SC WEEKLY /D MON /ST 09:00 ^
 ```cron
 0 9 * * 1 cd /path/to/repo && docker compose run --rm -T automation >> automation.log 2>&1
 ```
+
+## Next steps (not built)
+- A monthly alert when new documents arrive or registrations are close to expiry.

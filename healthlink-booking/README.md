@@ -91,3 +91,7 @@ In Docker the frontend reaches these under `/api/`.
 - The page does not refresh itself; reload it to see other patients' bookings or a status change.
 - SQLite and a single server process suit a demo, not heavy traffic.
 - There is no migration tool. The one upgrade from the first version is written in `main.py`.
+
+## Next steps (not built)
+- A doctor view: see your own schedule, set availability, mark consultations completed. Left out because this portal is for patients.
+- For production, keep the login token in an `HttpOnly` cookie instead of `sessionStorage`.
