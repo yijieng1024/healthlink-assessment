@@ -2,6 +2,25 @@
 
 The main choices in this project, what else was considered, and why.
 
+## How AI was used and checked
+
+**Direct**
+- I planned and reviewed with Claude, and Claude Code wrote most of the code.
+- Work was done in small steps, each with clear rules, expected results and checks. The standing rules are in [CLAUDE.md](CLAUDE.md).
+- Each step had to report what failed and what the AI decided on its own.
+
+**Verify, by me**
+- I compared five random records from five different PDFs with the database. All matched.
+- I used the app as two different patients to confirm the same doctor and time cannot be booked twice.
+
+**Verify, automated**
+- Tests for both tasks: 72 backend, 27 frontend and 20 automation.
+- A fresh clone following only the README.
+- Expected row counts for three PDFs, set before the parser ran.
+
+**Refine**
+- The first idea or the AI's suggestion was changed for [the unique key, Excel dates and `PRODUCT APPROVED`](#automation). The [`Ongoing` status](#booking-app) came from using the app myself.
+
 ## Automation
 
 **A record is unique by meeting number + registration number + status.**
