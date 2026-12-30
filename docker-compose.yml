@@ -1,6 +1,11 @@
 services:
   backend:
     build: ./healthlink-booking/backend
+    env_file:
+      - path: ./healthlink-booking/.env
+        required: false
+    volumes:
+      - booking-data:/data
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -16,3 +21,6 @@ services:
     profiles: [automation]
     volumes:
       - ./automation-task/data:/app/data
+
+volumes:
+  booking-data:

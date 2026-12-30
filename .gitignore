@@ -1,6 +1,7 @@
 # secrets, documents, databases, assessment brief
 .env
 .env.*
+!.env.example
 *.pdf
 *.PDF
 *.docx
