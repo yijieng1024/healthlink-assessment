@@ -1,0 +1,25 @@
+# secrets, documents, databases, assessment brief
+.env
+.env.*
+*.pdf
+*.PDF
+*.docx
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+brief/
+
+# automation data: keep the folder, ignore the contents
+automation-task/data/*
+!automation-task/data/.gitkeep
+
+# build and tool output
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+.angular/

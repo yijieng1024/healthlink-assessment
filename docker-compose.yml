@@ -1,0 +1,18 @@
+services:
+  backend:
+    build: ./healthlink-booking/backend
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  frontend:
+    build: ./healthlink-booking/frontend
+    ports:
+      - "127.0.0.1:8088:80"
+    depends_on:
+      - backend
+
+  automation:
+    build: ./automation-task
+    profiles: [automation]
+    volumes:
+      - ./automation-task/data:/app/data
