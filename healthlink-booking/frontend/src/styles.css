@@ -679,13 +679,17 @@ legend {
   color: var(--blue);
   font-size: 1.35rem;
 }
+/* the date is the longer of the two */
+.when {
+  grid-template-columns: 1.4fr 1fr;
+}
 /* own arrow, so there is room to the right of it */
 .when select {
   appearance: none;
-  padding-right: 2.5rem;
+  padding-right: 2.1rem;
   background: #fff
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b2a5b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
-    right 0.8rem center / 1rem no-repeat;
+    right 0.7rem center / 1rem no-repeat;
 }
 .date-field {
   position: relative;
@@ -699,7 +703,7 @@ legend {
   pointer-events: none;
 }
 .date-field select {
-  padding-left: 2.4rem;
+  padding-left: 2.25rem;
 }
 .note {
   display: flex;
