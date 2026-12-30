@@ -10,7 +10,8 @@ import re
 import sqlite3
 import sys
 import time
-from datetime import date, datetime, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -39,6 +40,48 @@ HEADERS = {
     "expiry_date": ("tarikh luput",),
 }
 FIELDS = list(HEADERS)
+COLUMNS = FIELDS + ["status_type", "category_clean", "note"]  # the last three are derived
+
+# Lookup ignores spaces and letter case, because the PDFs wrap words inside cells.
+# A value that is not listed stays empty: add it here rather than guessing.
+def match_key(text):
+    return "".join(text.split()).casefold()
+
+
+STATUS_TYPES = {match_key(text): kind for text, kind in {
+    "NEW PRODUCT APPROVED": "NEW",
+    "NEW PRODUCT APPROVED (PROSEDUR EDARAN 16 JUN 2025)": "NEW",
+    "RE-REGISTRATION (RENEWAL)": "RENEWAL",
+    "RENEWAL (RE-REGISTRATION)": "RENEWAL",
+    "COS - Approved": "COS",
+    "COH APPROVE": "COH",
+}.items()}
+CATEGORIES = {match_key(name): name for name in (
+    "BIOLOGICS-BIOLOGICAL/BIOTECH/BIOSIMILAR",
+    "BIOLOGICS-BLOOD PRODUCTS",
+    "BIOLOGICS-VACCINES",
+    "HEALTH SUPPLEMENT-FEO",
+    "HEALTH SUPPLEMENT-FUNCTIONAL (MEDIUM)",
+    "HEALTH SUPPLEMENT-GENERAL",
+    "NATURAL PRODUCT-FEO",
+    "NATURAL PRODUCT-HERBAL (THERAPEUTIC CLAIM)",
+    "NATURAL PRODUCT-TRADITIONAL(GENERAL)",
+    "NEW CHEMICAL ENTITY-FEO",
+    "NEW CHEMICAL ENTITY-NEW CHEMICAL ENTITY/RADIOPHARMACEUTICAL SUBSTANCE",
+    "NEW CHEMICAL ENTITY-NEW COMBINATION PRODUCT",
+    "NEW CHEMICAL ENTITY-SUPPLEMENTAL PRODUCT",
+    "NON PRESCRIPTION-ABRIDGE",
+    "NON PRESCRIPTION-FEO",
+    "NON PRESCRIPTION-FULL",
+    "PRESCRIPTION-FEO",
+    "PRESCRIPTION-FULL",
+    "VETERINARY-FEO",
+    "VETERINARY-INNOVATOR/ NCE",
+    "VETERINARY-NON POISON",
+    "VETERINARY-SCHEDULED POISON",
+)}
+# "(cid:9)" is how the PDF reader shows an unprintable tab character.
+CATEGORIES[match_key("NON PRESCRIPTION-FULL(cid:9)")] = "NON PRESCRIPTION-FULL"
 MONTHS = [
     "januari", "februari", "mac", "april", "mei", "jun",
     "julai", "ogos", "september", "oktober", "november", "disember",
@@ -64,6 +107,9 @@ CREATE TABLE IF NOT EXISTS approvals (
     category          TEXT NOT NULL,
     registration_date TEXT NOT NULL,
     expiry_date       TEXT NOT NULL,
+    status_type       TEXT,
+    category_clean    TEXT,
+    note              TEXT,
     UNIQUE (dca_no, registration_no, status),
     UNIQUE (dca_no, row_no)
 );
@@ -159,6 +205,11 @@ def parse_pdf(path):
 
 
 def iso_date(text):
+    if re.fullmatch(r"\d{5}", text):  # an Excel serial date left in the PDF
+        converted = date(1899, 12, 30) + timedelta(days=int(text))
+        if not 1985 <= converted.year <= 2050:
+            raise ValueError(f"serial date {text!r} is outside 1985-2050")
+        return converted.isoformat()
     match = re.fullmatch(r"(\d{1,2})([-/])(\d{1,2})\2(\d{4})", text)
     if not match:
         raise ValueError(f"invalid date {text!r}")
@@ -177,11 +228,17 @@ def validate(rows):
         if empty:
             raise ValueError(f"row {expected} has empty {', '.join(empty)}: {row}")
         row = dict(row, row_no=expected)
+        serials = [f"{f}={row[f]}" for f in ("registration_date", "expiry_date") if re.fullmatch(r"\d{5}", row[f])]
         for field in ("registration_date", "expiry_date"):
             try:
                 row[field] = iso_date(row[field])
             except ValueError as error:
                 raise ValueError(f"row {expected} {field}: {error}") from None
+        if serials and row["expiry_date"] <= row["registration_date"]:
+            raise ValueError(f"row {expected}: expiry is not after registration ({', '.join(serials)})")
+        row["note"] = f"converted from Excel serial date: {', '.join(serials)}" if serials else None
+        row["status_type"] = STATUS_TYPES.get(match_key(row["status"]))
+        row["category_clean"] = CATEGORIES.get(match_key(row["category"]))
         key = (row["registration_no"], row["status"])
         if key in seen:
             raise ValueError(f"same registration number and status twice:\n  {seen[key]}\n  {row}")
@@ -196,6 +253,8 @@ def connect(path):
     conn = sqlite3.connect(path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    if "note" not in [column[1] for column in conn.execute("PRAGMA table_info(approvals)")]:
+        raise RuntimeError(f"{path} has an old layout. Delete it and run again to rebuild.")
     return conn
 
 
@@ -208,10 +267,20 @@ def save(conn, document, rows):
             document,
         )
         conn.executemany(
-            f"INSERT INTO approvals (dca_no, {', '.join(FIELDS)}) VALUES "
-            f"(:dca_no, {', '.join(':' + f for f in FIELDS)})",
+            f"INSERT INTO approvals (dca_no, {', '.join(COLUMNS)}) VALUES "
+            f"(:dca_no, {', '.join(':' + f for f in COLUMNS)})",
             [dict(row, dca_no=document["dca_no"]) for row in rows],
         )
+
+
+def warn(number, rows):
+    """Report converted dates and values that have no clean mapping."""
+    for row in rows:
+        if row["note"]:
+            print(f"WARNING DCA{number} row {row['row_no']}: {row['note']}")
+    for source, target in (("status", "status_type"), ("category", "category_clean")):
+        for value, count in Counter(r[source] for r in rows if not r[target]).items():
+            print(f"WARNING DCA{number}: {source} {value!r} is not mapped, {target} left empty ({count} rows)")
 
 
 def run(conn, links, errors, fetch, parse=parse_pdf):
@@ -254,6 +323,7 @@ def run(conn, links, errors, fetch, parse=parse_pdf):
             summary["failed"].append(number)
         else:
             summary["rows added"] += len(rows)
+            warn(number, rows)
             print(f"DCA{number} {meeting_date}: {len(rows)} rows")
     return summary
 
@@ -325,7 +395,7 @@ def process():
 
 def export(conn, path):
     cursor = conn.execute(
-        f"SELECT a.dca_no, d.meeting_date, {', '.join('a.' + f for f in FIELDS)} "
+        f"SELECT a.dca_no, d.meeting_date, {', '.join('a.' + f for f in COLUMNS)} "
         "FROM approvals a JOIN documents d USING (dca_no) ORDER BY a.dca_no, a.row_no"
     )
     count = 0

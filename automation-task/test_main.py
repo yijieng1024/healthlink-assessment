@@ -41,6 +41,39 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(main.parse_meeting(text), (999, "2025-08-08"))
 
 
+class DerivedTest(unittest.TestCase):
+    def validated(self, position, value):
+        row = raw(1)
+        row[position] = value
+        return main.validate(rows(row))[0]
+
+    def test_serial_dates(self):
+        row = raw(1)
+        row[7], row[8] = "45784", "47610"
+        result = main.validate(rows(row))[0]
+        self.assertEqual((result["registration_date"], result["expiry_date"]), ("2025-05-07", "2030-05-07"))
+        self.assertIn("registration_date=45784, expiry_date=47610", result["note"])
+        self.assertIsNone(main.validate(rows(raw(1)))[0]["note"])
+
+    def test_serial_date_rejected(self):
+        for position, value in ((7, "10000"), (8, "99999"), (8, "40000")):  # 40000 is before registration
+            with self.assertRaises(ValueError):
+                self.validated(position, value)
+
+    def test_both_renewal_spellings(self):
+        for text in ("RE-REGISTRATION (RENEWAL)", "RENEWAL (RE-\nREGISTRATION)"):
+            self.assertEqual(self.validated(5, text)["status_type"], "RENEWAL")
+
+    def test_split_category(self):
+        result = self.validated(6, "NATURAL PRODUCT-\nTRADITIONAL(GE\nNERAL)")
+        self.assertEqual(result["category"], "NATURAL PRODUCT-TRADITIONAL(GE NERAL)")
+        self.assertEqual(result["category_clean"], "NATURAL PRODUCT-TRADITIONAL(GENERAL)")
+
+    def test_unknown_values_stay_empty(self):
+        self.assertIsNone(self.validated(6, "SOMETHING ELSE")["category_clean"])
+        self.assertIsNone(self.validated(5, "PRODUCT APPROVED")["status_type"])
+
+
 class TableTest(unittest.TestCase):
     def test_older_layout_matched_by_header_name(self):
         """Extra column, "Bil." instead of "No.", header on the first page only."""

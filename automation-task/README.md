@@ -34,7 +34,22 @@ The exit code is `0` when everything succeeded, and `1` if any document failed, 
 ## Tables
 **`documents`**: `dca_no` (primary key), `meeting_date`, `url`, `filename`, `sha256`, `row_count`, `processed_at`.
 
-**`approvals`**: `dca_no`, `row_no`, `registration_no`, `product_name`, `holder`, `manufacturer`, `status`, `category`, `registration_date`, `expiry_date`. Dates are `YYYY-MM-DD`.
+**`approvals`**: `dca_no`, `row_no`, `registration_no`, `product_name`, `holder`, `manufacturer`, `status`, `category`, `registration_date`, `expiry_date`, `status_type`, `category_clean`, `note`. Dates are `YYYY-MM-DD`.
+
+## Derived columns
+`status` and `category` keep the PDF text, and the unique key uses it. Group and filter on the derived columns instead:
+- `status_type`: `NEW`, `RENEWAL`, `COS` or `COH`.
+- `category_clean`: one spelling per category.
+
+Both come from fixed lists in `main.py`, matched ignoring spaces and letter case. A value that is not listed is left empty with a warning; the document still loads. After changing a list, rebuild the database (delete `data/approvals.db` and run again).
+
+`PRODUCT APPROVED` (2 rows in DCA418) is deliberately not listed, because it does not say which type it is.
+
+## Excel serial dates
+A date cell of exactly 5 digits is read as an Excel serial date (day 0 = 1899-12-30), so `45784` is 2025-05-07. It is accepted only if the year is 1985 to 2050 and expiry is after registration. A warning is printed and `note` keeps the original values:
+```sql
+SELECT * FROM approvals WHERE note IS NOT NULL;
+```
 
 Why:
 - A table row is one approval record, not one product. The same registration number can appear again with another status or in a later meeting, so there is no products table.
@@ -48,12 +63,12 @@ Why:
 - If the key repeats inside one document, that document fails and both rows are printed. Nothing is dropped silently.
 - If a processed DCA number now has a different URL, a warning is printed. It is not reprocessed automatically. To reprocess, delete its row and run again:
   ```bash
-  python -c "import main; c = main.connect('data/approvals.db'); c.execute('DELETE FROM documents WHERE dca_no = 418'); c.commit()"
+  python -c "import main; c = main.connect('data/approvals.db'); c.execute('DELETE FROM documents WHERE dca_no = 427'); c.commit()"
   ```
 
 ## Known limits
-- **DCA418 does not load.** Row 21 has `45784` and `47610` printed where the two dates should be (they look like spreadsheet serial numbers). The tool does not guess, so the whole document fails, and every run retries it and exits with `1` until the published file is fixed.
-- Text is stored as the PDF has it. Where the PDF wraps a word in the middle of a cell, a space appears inside it (for example `TRADITIONAL(GE NERAL)`), so one category or status can have several spellings. Do not group on these columns without normalising them. A few values also contain `(cid:9)`, an unreadable character from the PDF.
+- `status` and `category` are stored as the PDF has them. Where the PDF wraps a word inside a cell, a space appears in it (for example `TRADITIONAL(GE NERAL)`). The same can happen in other text columns, which are not cleaned.
+- A database made before the derived columns existed must be deleted and rebuilt.
 - The `No. Rujukan` column that some older documents have is not stored.
 - A scanned (image only) PDF, or a renamed column, makes that document fail.
 - Rows missing from the very end of a table would not show as a gap in `No.`. `row_count` is the number of rows read, not a figure published by the source.
