@@ -12,7 +12,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from pydantic import AwareDatetime, BaseModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 log = logging.getLogger("uvicorn.error")
 
@@ -33,6 +33,38 @@ hasher = PasswordHasher()
 DUMMY_HASH = hasher.hash(secrets.token_hex(16))
 oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
 
+CONSULTATIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS consultations (
+    id INTEGER PRIMARY KEY,
+    patient_id INTEGER NOT NULL REFERENCES patients(id),
+    doctor_id INTEGER NOT NULL REFERENCES doctors(id),
+    start TEXT NOT NULL,  -- Kuala Lumpur time, always written by stamp()
+    type TEXT NOT NULL CHECK (type IN ('chat', 'video')),
+    reason TEXT NOT NULL,
+    cancelled_at TEXT  -- NULL while the booking is active
+);
+"""
+
+# only active bookings hold a slot
+INDEXES = """
+CREATE UNIQUE INDEX IF NOT EXISTS active_doctor_slot
+    ON consultations (doctor_id, start) WHERE cancelled_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS active_patient_slot
+    ON consultations (patient_id, start) WHERE cancelled_at IS NULL;
+"""
+
+# The first version had table-level UNIQUE constraints, which SQLite cannot drop,
+# so the table is rebuilt. All or nothing.
+MIGRATE = f"""
+BEGIN IMMEDIATE;
+ALTER TABLE consultations RENAME TO consultations_old;
+{CONSULTATIONS_TABLE}
+INSERT INTO consultations (id, patient_id, doctor_id, start, type, reason)
+    SELECT id, patient_id, doctor_id, start, type, reason FROM consultations_old;
+DROP TABLE consultations_old;
+COMMIT;
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS patients (
     id INTEGER PRIMARY KEY,
@@ -44,16 +76,6 @@ CREATE TABLE IF NOT EXISTS doctors (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     specialty TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS consultations (
-    id INTEGER PRIMARY KEY,
-    patient_id INTEGER NOT NULL REFERENCES patients(id),
-    doctor_id INTEGER NOT NULL REFERENCES doctors(id),
-    start TEXT NOT NULL,  -- Kuala Lumpur time, always written by stamp()
-    type TEXT NOT NULL CHECK (type IN ('chat', 'video')),
-    reason TEXT NOT NULL,
-    UNIQUE (doctor_id, start),
-    UNIQUE (patient_id, start)
 );
 """
 
@@ -90,13 +112,27 @@ def day_slots(day: date) -> list[datetime]:
 
 
 def booked_starts(con: sqlite3.Connection, column: Literal["doctor_id", "patient_id"], value: int):
-    rows = con.execute(f"SELECT start FROM consultations WHERE {column} = ?", (value,))
+    rows = con.execute(
+        f"SELECT start FROM consultations WHERE {column} = ? AND cancelled_at IS NULL", (value,)
+    )
     return {row["start"] for row in rows}
 
 
 def init_db() -> None:
     with db() as con:
-        con.executescript(SCHEMA)
+        con.executescript(SCHEMA + CONSULTATIONS_TABLE)
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(consultations)")}
+        if "cancelled_at" not in columns:
+            log.warning("Old database found: upgrading the consultations table")
+            try:
+                con.executescript(MIGRATE)
+            except sqlite3.Error as error:
+                raise RuntimeError(
+                    "Could not upgrade the old database, nothing was changed. To start again "
+                    "with demo data, run `docker compose down -v` (this deletes all bookings) "
+                    "or delete the file named by DB_PATH."
+                ) from error
+        con.executescript(INDEXES)
         if con.execute("SELECT 1 FROM patients").fetchone():
             return
         password_hash = hasher.hash(DEMO_PASSWORD)
@@ -244,6 +280,15 @@ def slots(doctor_id: int, date: date, patient: Patient) -> list[str]:
     return [stamp(s) for s in day_slots(date) if s > moment and stamp(s) not in taken]
 
 
+def check_slot(start: datetime, moment: datetime) -> None:
+    """The rules for a new time. `start` is in Kuala Lumpur time."""
+    check_window(start.date(), moment.date())
+    if start not in day_slots(start.date()):
+        raise HTTPException(422, "Choose a 30-minute slot between 9:00 AM and 9:30 PM.")
+    if start <= moment:
+        raise HTTPException(422, "That time has already passed.")
+
+
 class Booking(BaseModel):
     doctor_id: int
     start: AwareDatetime
@@ -251,27 +296,112 @@ class Booking(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
+class NewTime(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # only the time can change
+
+    start: AwareDatetime
+
+
 def describe(row: sqlite3.Row, moment: datetime) -> dict:
-    ended = datetime.fromisoformat(row["start"]) + SLOT <= moment
-    return {**dict(row), "status": "Completed" if ended else "Scheduled"}
+    item = dict(row)
+    if item.pop("cancelled_at"):
+        status = "Cancelled"
+    elif datetime.fromisoformat(item["start"]) + SLOT <= moment:
+        status = "Completed"
+    else:
+        status = "Scheduled"
+    return {**item, "status": status}
 
 
 SELECT_CONSULTATIONS = """
-SELECT c.id, c.start, c.type, c.reason, d.name AS doctor_name, d.specialty
+SELECT c.id, c.doctor_id, c.start, c.type, c.reason, c.cancelled_at,
+       d.name AS doctor_name, d.specialty
 FROM consultations c JOIN doctors d ON d.id = c.doctor_id
 WHERE c.patient_id = ?
 """
+
+
+def slot_taken(patient_id: int, start: str) -> HTTPException:
+    """The unique index has already refused the write; this only picks the message."""
+    with db() as con:
+        own = start in booked_starts(con, "patient_id", patient_id)
+    return HTTPException(
+        409,
+        "You already have a consultation at this time."
+        if own
+        else "Someone else just booked this doctor at this time.",
+    )
+
+
+def own_consultation(con: sqlite3.Connection, consultation_id: int, patient_id: int) -> sqlite3.Row:
+    """404 for a missing booking and for another patient's, so neither is revealed."""
+    row = con.execute(
+        SELECT_CONSULTATIONS + " AND c.id = ?", (patient_id, consultation_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "Consultation not found.")
+    return row
+
+
+def require_changeable(row: sqlite3.Row, moment: datetime) -> None:
+    if row["cancelled_at"]:
+        raise HTTPException(409, "This consultation has been cancelled.")
+    start = datetime.fromisoformat(row["start"])
+    if start + SLOT <= moment:
+        raise HTTPException(409, "This consultation is already completed.")
+    if start <= moment:
+        raise HTTPException(409, "This consultation has already started.")
+
+
+# The condition is part of the write itself, so a cancel or a new time that arrives
+# in between cannot be overwritten.
+STILL_CHANGEABLE = " WHERE id = ? AND patient_id = ? AND cancelled_at IS NULL AND start > ?"
+
+
+def change(consultation_id: int, patient_id: int, column: str, value: str, moment: datetime):
+    with db() as con:
+        changed = con.execute(
+            f"UPDATE consultations SET {column} = ?" + STILL_CHANGEABLE,
+            (value, consultation_id, patient_id, stamp(moment)),
+        ).rowcount
+        row = own_consultation(con, consultation_id, patient_id)
+    if not changed:
+        require_changeable(row, moment)
+        raise HTTPException(409, "This consultation changed. Please try again.")
+    return describe(row, moment)
+
+
+@app.post("/consultations/{consultation_id}/cancel")
+def cancel(consultation_id: int, patient: Patient):
+    moment = now()
+    with db() as con:
+        require_changeable(own_consultation(con, consultation_id, patient["id"]), moment)
+    return change(consultation_id, patient["id"], "cancelled_at", stamp(moment), moment)
+
+
+@app.patch("/consultations/{consultation_id}")
+def change_time(consultation_id: int, new_time: NewTime, patient: Patient):
+    moment = now()
+    with db() as con:
+        row = own_consultation(con, consultation_id, patient["id"])
+    require_changeable(row, moment)
+    start = new_time.start.astimezone(TZ)
+    check_slot(start, moment)
+    if stamp(start) == row["start"]:
+        raise HTTPException(422, "That is already the time of this consultation.")
+    try:
+        return change(consultation_id, patient["id"], "start", stamp(start), moment)
+    except sqlite3.IntegrityError as error:
+        if "UNIQUE" not in str(error):
+            raise
+        raise slot_taken(patient["id"], stamp(start))
 
 
 @app.post("/consultations", status_code=201)
 def book(booking: Booking, patient: Patient):
     moment = now()
     start = booking.start.astimezone(TZ)
-    check_window(start.date(), moment.date())
-    if start not in day_slots(start.date()):
-        raise HTTPException(422, "Choose a 30-minute slot between 9:00 AM and 9:30 PM.")
-    if start <= moment:
-        raise HTTPException(422, "That time has already passed.")
+    check_slot(start, moment)
     try:
         with db() as con:
             require_doctor(con, booking.doctor_id)
@@ -286,15 +416,7 @@ def book(booking: Booking, patient: Patient):
     except sqlite3.IntegrityError as error:
         if "UNIQUE" not in str(error):
             raise
-        # the constraint decides; this lookup only picks which message to show
-        with db() as con:
-            own = stamp(start) in booked_starts(con, "patient_id", patient["id"])
-        raise HTTPException(
-            409,
-            "You already have a consultation at this time."
-            if own
-            else "Someone else just booked this doctor at this time.",
-        )
+        raise slot_taken(patient["id"], stamp(start))
     return describe(row, moment)
 
 
@@ -304,7 +426,7 @@ def consultations(patient: Patient):
     with db() as con:
         rows = con.execute(SELECT_CONSULTATIONS + " ORDER BY c.start", (patient["id"],)).fetchall()
     items = [describe(row, moment) for row in rows]
-    # upcoming first (soonest on top), then past (most recent on top)
+    # upcoming first (soonest on top), then completed and cancelled (latest on top)
     upcoming = [i for i in items if i["status"] == "Scheduled"]
-    past = [i for i in items if i["status"] == "Completed"]
+    past = [i for i in items if i["status"] != "Scheduled"]
     return upcoming + past[::-1]

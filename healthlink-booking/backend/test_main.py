@@ -1,3 +1,4 @@
+import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -239,3 +240,286 @@ def test_seed_only_when_empty(client):
     main.init_db()
 
     assert len(client.get("/consultations", headers=auth(client)).json()) == 3
+
+
+def cancel(client, headers, consultation_id):
+    return client.post(f"/consultations/{consultation_id}/cancel", headers=headers)
+
+
+def move(client, headers, consultation_id, start):
+    return client.patch(
+        f"/consultations/{consultation_id}", json={"start": start}, headers=headers
+    )
+
+
+def find(client, headers, consultation_id):
+    items = client.get("/consultations", headers=headers).json()
+    return next(i for i in items if i["id"] == consultation_id)
+
+
+def free_slots(client, headers, doctor_id=2):
+    return client.get(f"/doctors/{doctor_id}/slots?date=2026-03-10", headers=headers).json()
+
+
+SLOT_17 = "2026-03-10T17:00:00+08:00"
+
+
+def test_cancel(client):
+    john = auth(client)
+    booking = book(client, john).json()
+
+    response = cancel(client, john, booking["id"])
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "Cancelled"
+    assert find(client, john, booking["id"]) == response.json()  # kept, not deleted
+
+
+def test_cancel_and_change_need_a_login(client):
+    assert client.post("/consultations/1/cancel").status_code == 401
+    assert client.patch("/consultations/1", json={"start": SLOT_17}).status_code == 401
+
+
+@pytest.mark.parametrize("consultation_id", ["john", 999])
+def test_others_bookings_look_missing(client, consultation_id):
+    john, mei = auth(client), auth(client, "mei@example.com")
+    booking = book(client, john).json()
+    target = booking["id"] if consultation_id == "john" else consultation_id
+
+    for response in (cancel(client, mei, target), move(client, mei, target, SLOT_17)):
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Consultation not found."
+    assert find(client, john, booking["id"]) == booking
+
+
+@pytest.mark.parametrize(
+    "hour, minute, message", [(14, 0, "started"), (14, 29, "started"), (14, 30, "completed")]
+)
+def test_too_late_to_cancel_or_change(client, monkeypatch, hour, minute, message):
+    john = auth(client)
+    booking = book(client, john).json()
+    monkeypatch.setattr(main, "now", lambda: NOW.replace(hour=hour, minute=minute))
+
+    for response in (cancel(client, john, booking["id"]), move(client, john, booking["id"], SLOT_17)):
+        assert response.status_code == 409
+        assert message in response.json()["detail"]
+
+
+def test_cancelled_booking_cannot_be_cancelled_or_changed(client):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+    cancel(client, john, booking_id)
+
+    for response in (cancel(client, john, booking_id), move(client, john, booking_id, SLOT_17)):
+        assert response.status_code == 409
+        assert "cancelled" in response.json()["detail"]
+    assert find(client, john, booking_id)["start"] == SLOT_14
+
+
+@pytest.mark.parametrize("email", ["john@example.com", "mei@example.com"])
+def test_cancelled_slot_can_be_booked_again(client, email):
+    john = auth(client)
+    cancel(client, john, book(client, john).json()["id"])
+    other = auth(client, email)
+
+    assert SLOT_14 in free_slots(client, other)
+    assert book(client, other).status_code == 201
+    assert book(client, auth(client, "mei@example.com")).status_code == 409
+
+
+def test_change_time(client):
+    john, mei = auth(client), auth(client, "mei@example.com")
+    booking = book(client, john).json()
+
+    response = move(client, john, booking["id"], SLOT_17)
+
+    assert response.status_code == 200
+    assert response.json() == booking | {"start": SLOT_17}  # same record, only the time
+    assert len(client.get("/consultations", headers=john).json()) == 4
+    assert SLOT_14 in free_slots(client, mei)
+    assert SLOT_17 not in free_slots(client, mei)
+
+
+@pytest.mark.parametrize(
+    "holder, doctor_id, message",
+    [("mei@example.com", 2, "Someone else"), ("john@example.com", 1, "You already")],
+)
+def test_taken_slot_leaves_the_old_booking_unchanged(client, holder, doctor_id, message):
+    john = auth(client)
+    booking = book(client, john).json()
+    book(client, auth(client, holder), start=SLOT_17, doctor_id=doctor_id)
+
+    response = move(client, john, booking["id"], SLOT_17)
+
+    assert response.status_code == 409
+    assert message in response.json()["detail"]
+    assert find(client, john, booking["id"]) == booking
+    assert SLOT_14 not in free_slots(client, auth(client, "mei@example.com"))
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "2026-03-10T12:00:00+08:00",
+        "2026-03-09T14:00:00+08:00",
+        "2026-03-17T14:00:00+08:00",
+        "2026-03-10T14:15:00+08:00",
+        "2026-03-11T08:30:00+08:00",
+        "2026-03-11T22:00:00+08:00",
+        "2026-03-11T14:00:00",
+    ],
+)
+def test_change_time_follows_the_booking_rules(client, start):
+    john = auth(client)
+    booking = book(client, john).json()
+
+    assert move(client, john, booking["id"], start).status_code == 422
+    assert find(client, john, booking["id"]) == booking
+
+
+@pytest.mark.parametrize("start", [SLOT_14, "2026-03-10T06:00:00Z"])
+def test_change_to_the_same_time_is_rejected(client, start):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+
+    response = move(client, john, booking_id, start)
+
+    assert response.status_code == 422
+    assert "already the time" in response.json()["detail"]
+
+
+def test_change_time_accepts_nothing_but_the_time(client):
+    john = auth(client)
+    booking = book(client, john).json()
+
+    response = client.patch(
+        f"/consultations/{booking['id']}",
+        json={"start": SLOT_17, "reason": "changed"},
+        headers=john,
+    )
+
+    assert response.status_code == 422
+    assert find(client, john, booking["id"]) == booking
+
+
+def together(monkeypatch, *calls):
+    """Runs the calls so that none writes before all have started."""
+    barrier = threading.Barrier(len(calls), timeout=5)
+
+    def now_together():
+        barrier.wait()
+        return NOW
+
+    monkeypatch.setattr(main, "now", now_together)
+    with ThreadPoolExecutor(len(calls)) as pool:
+        codes = [f.result().status_code for f in [pool.submit(call) for call in calls]]
+    monkeypatch.setattr(main, "now", lambda: NOW)
+    return codes
+
+
+def test_two_people_move_to_the_same_slot_at_once(client, monkeypatch):
+    john, mei = auth(client), auth(client, "mei@example.com")
+    first = book(client, john).json()
+    second = book(client, mei, start="2026-03-10T15:00:00+08:00").json()
+
+    codes = together(
+        monkeypatch,
+        lambda: move(client, john, first["id"], SLOT_17),
+        lambda: move(client, mei, second["id"], SLOT_17),
+    )
+
+    assert sorted(codes) == [200, 409]
+    starts = [find(client, john, first["id"])["start"], find(client, mei, second["id"])["start"]]
+    assert starts.count(SLOT_17) == 1
+    assert (SLOT_14 in starts) != ("2026-03-10T15:00:00+08:00" in starts)
+
+
+def test_cancel_and_change_at_once_ends_cancelled(client, monkeypatch):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+
+    codes = together(
+        monkeypatch,
+        lambda: cancel(client, john, booking_id),
+        lambda: move(client, john, booking_id, SLOT_17),
+    )
+
+    assert codes[0] == 200
+    assert find(client, john, booking_id)["status"] == "Cancelled"
+
+
+def test_cancel_between_the_check_and_the_write(client, monkeypatch):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+    check_slot = main.check_slot
+
+    def cancel_then_check(start, moment):
+        assert cancel(client, john, booking_id).status_code == 200
+        check_slot(start, moment)
+
+    monkeypatch.setattr(main, "check_slot", cancel_then_check)
+
+    response = move(client, john, booking_id, SLOT_17)
+
+    assert response.status_code == 409
+    item = find(client, john, booking_id)
+    assert (item["status"], item["start"]) == ("Cancelled", SLOT_14)
+
+
+OLD_TABLE = """
+CREATE TABLE consultations (
+    id INTEGER PRIMARY KEY,
+    patient_id INTEGER NOT NULL REFERENCES patients(id),
+    doctor_id INTEGER NOT NULL REFERENCES doctors(id),
+    start TEXT NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('chat', 'video')),
+    reason TEXT NOT NULL,
+    UNIQUE (doctor_id, start),
+    UNIQUE (patient_id, start)
+);
+"""
+
+
+def old_database(path, extra=""):
+    con = sqlite3.connect(path)
+    con.executescript(
+        main.SCHEMA
+        + OLD_TABLE
+        + extra
+        + f"""
+        INSERT INTO patients VALUES (1, 'john@example.com', 'John',
+            '{main.hasher.hash(main.DEMO_PASSWORD)}');
+        INSERT INTO doctors VALUES (2, 'Dr. Aiman Rashid', 'Family Medicine');
+        INSERT INTO consultations VALUES (7, 1, 2, '{SLOT_14}', 'chat', 'Kept');
+        """
+    )
+    con.commit()
+    con.close()
+
+
+def test_old_database_is_upgraded(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    old_database(path)
+    monkeypatch.setenv("DB_PATH", str(path))
+    monkeypatch.setattr(main, "now", lambda: NOW)
+
+    with TestClient(main.app) as client:
+        john = auth(client)
+        assert find(client, john, 7)["reason"] == "Kept"
+        assert cancel(client, john, 7).status_code == 200
+        assert book(client, john).status_code == 201
+        assert book(client, john).status_code == 409
+    main.init_db()  # a second start changes nothing
+
+
+def test_failed_upgrade_says_how_to_reset(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    old_database(path, "CREATE TABLE consultations_old (x);")  # makes the rename fail
+    monkeypatch.setenv("DB_PATH", str(path))
+
+    with pytest.raises(RuntimeError, match="docker compose down -v"):
+        main.init_db()
+
+    con = sqlite3.connect(path)
+    assert con.execute("SELECT reason FROM consultations").fetchall() == [("Kept",)]
+    con.close()
