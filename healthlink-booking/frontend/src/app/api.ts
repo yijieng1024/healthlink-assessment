@@ -8,12 +8,13 @@ export interface Doctor {
 
 export interface Consultation {
   id: number;
+  doctor_id: number;
   doctor_name: string;
   specialty: string;
   start: string;
   type: 'chat' | 'video';
   reason: string;
-  status: 'Scheduled' | 'Completed';
+  status: 'Scheduled' | 'Completed' | 'Cancelled';
 }
 
 export interface Patient {

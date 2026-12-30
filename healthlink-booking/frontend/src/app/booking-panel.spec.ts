@@ -128,3 +128,83 @@ describe('BookingPanel', () => {
     expect(booked).not.toHaveBeenCalled();
   });
 });
+
+describe('BookingPanel changing a time', () => {
+  const URL = '/api/doctors/2/slots?date=2026-03-10';
+  let fixture: ComponentFixture<BookingPanel>;
+  let http: HttpTestingController;
+  let page: HTMLElement;
+
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+  };
+  const submit = () => {
+    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute('open', '');
+    };
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(BookingPanel);
+    fixture.componentRef.setInput('doctor', {
+      id: 2,
+      name: 'Dr. Aiman Rashid',
+      specialty: 'Family Medicine',
+      available_now: false,
+      next_available: null,
+    });
+    fixture.componentRef.setInput('editing', { id: 7, start: FIRST, type: 'chat', reason: 'Flu' });
+    page = fixture.nativeElement;
+    fixture.detectChanges();
+    http.expectOne(URL).flush([SECOND]); // the date of the booking is shown first
+    await settle();
+  });
+
+  const choose = (value: string) => {
+    const select = page.querySelector<HTMLSelectElement>('select[formcontrolname="start"]')!;
+    select.value = [...select.options].find((o) => o.textContent!.trim() === value)!.value;
+    select.dispatchEvent(new Event('change'));
+  };
+
+  it('does not choose a time for the patient', () => {
+    submit();
+
+    http.expectNone('/api/consultations/7');
+    expect(page.textContent).toContain('Choose a time.');
+  });
+
+  it('sends only the new time', () => {
+    choose('2:30 PM');
+    submit();
+
+    const request = http.expectOne('/api/consultations/7');
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ start: SECOND });
+  });
+
+  it('on 409 explains and reloads the times', async () => {
+    choose('2:30 PM');
+    submit();
+
+    http
+      .expectOne('/api/consultations/7')
+      .flush(
+        { detail: 'Someone else just booked this doctor at this time.' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await settle();
+    http.expectOne(URL).flush([]);
+    await settle();
+
+    expect(page.textContent).toContain('Someone else just booked this doctor at this time.');
+    expect(page.textContent).toContain('No free times on this day.');
+    expect(fixture.componentInstance.form.controls.start.value).toBe('');
+  });
+});

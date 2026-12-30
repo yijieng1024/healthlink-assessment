@@ -13,6 +13,7 @@ const PATHS = {
   chat: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
   video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
+  logout: 'M9 4H4v16h5M10 12h11M17 8l4 4-4 4',
   lock: 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',
 };
 

@@ -7,6 +7,7 @@ import {
   inject,
   input,
   linkedSignal,
+  OnInit,
   output,
   signal,
   untracked,
@@ -19,7 +20,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { Consultation, Doctor } from './api';
-import { bookingDays, dayKey, formatTime, initials } from './format';
+import { bookingDays, dayKey, formatTime, formatWhen, initials } from './format';
 import { Icon } from './icon';
 
 export const REASON_LIMIT = 500;
@@ -33,8 +34,10 @@ export const notBlank = (control: AbstractControl<string>) =>
   imports: [ReactiveFormsModule, Icon],
   templateUrl: './booking-panel.html',
 })
-export class BookingPanel {
+export class BookingPanel implements OnInit {
   doctor = input.required<Doctor>();
+  /** Set to change the time of this booking instead of making a new one. */
+  editing = input<Consultation | null>(null);
   booked = output<Consultation>();
   closed = output<void>();
   /** Fired on a 409 so the page can refresh doctor availability. */
@@ -47,6 +50,7 @@ export class BookingPanel {
   protected readonly days = bookingDays();
   protected readonly initials = initials;
   protected readonly formatTime = formatTime;
+  protected readonly formatWhen = formatWhen;
   protected readonly types = [
     {
       value: 'chat',
@@ -68,7 +72,9 @@ export class BookingPanel {
     reason: ['', [notBlank, Validators.maxLength(REASON_LIMIT)]],
   });
 
-  date = linkedSignal(() => dayKey(this.doctor().next_available ?? new Date()));
+  date = linkedSignal(() =>
+    dayKey(this.editing()?.start ?? this.doctor().next_available ?? new Date()),
+  );
   slots = httpResource<string[]>(
     () => `/api/doctors/${this.doctor().id}/slots?date=${this.date()}`,
   );
@@ -93,7 +99,7 @@ export class BookingPanel {
   }
 
   changeDate(date: string): void {
-    this.preselect = true;
+    this.preselect = !this.editing();
     this.form.controls.start.setValue('');
     this.date.set(date);
   }
@@ -102,6 +108,15 @@ export class BookingPanel {
   holdWhileBusy(event: Event): void {
     if (this.busy()) {
       event.preventDefault();
+    }
+  }
+
+  ngOnInit(): void {
+    if (this.editing()) {
+      // only the time can change, and it is never filled in for the patient
+      this.form.controls.type.disable();
+      this.form.controls.reason.disable();
+      this.preselect = false;
     }
   }
 
@@ -120,24 +135,26 @@ export class BookingPanel {
     }
     const { type, start, reason } = this.form.getRawValue();
     this.busy.set(true);
-    this.http
-      .post<Consultation>('/api/consultations', {
-        doctor_id: this.doctor().id,
-        start,
-        type,
-        reason: reason.trim(),
-      })
-      .subscribe({
-        next: (consultation) => this.booked.emit(consultation),
-        error: (response: HttpErrorResponse) => this.fail(response),
-      });
+    const editing = this.editing();
+    const request = editing
+      ? this.http.patch<Consultation>(`/api/consultations/${editing.id}`, { start })
+      : this.http.post<Consultation>('/api/consultations', {
+          doctor_id: this.doctor().id,
+          start,
+          type,
+          reason: reason.trim(),
+        });
+    request.subscribe({
+      next: (consultation) => this.booked.emit(consultation),
+      error: (response: HttpErrorResponse) => this.fail(response),
+    });
   }
 
   private fail(response: HttpErrorResponse): void {
     this.busy.set(false);
     const detail = response.error?.detail;
     this.error.set(
-      typeof detail === 'string' ? detail : 'Could not book the consultation. Please try again.',
+      typeof detail === 'string' ? detail : 'Could not save the consultation. Please try again.',
     );
     // the chosen time is taken or has passed: ask for another, keep the reason
     if (response.status === 409 || response.status === 422) {
