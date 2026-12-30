@@ -30,3 +30,11 @@ Both tasks also run without Docker. You need Python 3.14, and for the booking fr
 
 - [healthlink-booking: Run without Docker](healthlink-booking/README.md#run-without-docker). The app then opens at http://localhost:4200 instead of 8088. Stop the Docker version first (`docker compose down`), because both use port 8000.
 - [automation-task: Run without Docker](automation-task/README.md#run-without-docker).
+
+## Next steps (not built)
+These are ideas only.
+
+- HealthLink: a doctor view to see their schedule, set their own availability and mark consultations completed. Left out because this portal is for patients.
+- HealthLink: appointment reminders, and an `HttpOnly` cookie for the login token before production.
+- Automation: match the approvals with a pharmacy's own product list, and send a monthly alert for new products and registrations close to expiry.
+- Automation: load meetings before January 2025, so older registrations can be found too.

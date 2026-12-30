@@ -101,4 +101,7 @@ schtasks /Create /TN "dca-approvals" /SC WEEKLY /D MON /ST 09:00 ^
 ```
 
 ## Next steps (not built)
-- A monthly alert when new documents arrive or registrations are close to expiry.
+These are ideas only.
+
+- Match the approvals with a pharmacy's own product list, and send a monthly alert for new products and registrations close to expiry.
+- Load meetings before January 2025, so older registrations can be found too.

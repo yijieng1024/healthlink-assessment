@@ -94,5 +94,8 @@ In Docker the frontend reaches these under `/api/`.
 - There is no migration tool. The one upgrade from the first version is written in `main.py`.
 
 ## Next steps (not built)
-- A doctor view: see your own schedule, set availability, mark consultations completed. Left out because this portal is for patients.
-- For production, keep the login token in an `HttpOnly` cookie instead of `sessionStorage`.
+These are ideas only.
+
+- A doctor view to see their schedule, set their own availability and mark consultations completed. Left out because this portal is for patients.
+- Appointment reminders.
+- An `HttpOnly` cookie for the login token before production.
