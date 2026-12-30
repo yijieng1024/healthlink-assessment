@@ -127,4 +127,102 @@ describe('Home', () => {
     expect(panel.querySelector('input, textarea')).toBeNull();
     expect(panel.querySelectorAll('select').length).toBe(2);
   });
+
+  const comeBack = () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    fixture.detectChanges();
+  };
+  const ONGOING = { ...UPCOMING, status: 'Ongoing' as const };
+
+  it('shows an ongoing consultation with a badge and a message, without buttons', async () => {
+    comeBack();
+    http.expectOne('/api/doctors').flush([]);
+    http.expectOne('/api/consultations').flush([ONGOING]);
+    await settle();
+
+    expect(rows()[0].querySelector('.badge.ongoing')!.textContent!.trim()).toBe('Ongoing');
+    expect(rows()[0].textContent).toContain(
+      'This consultation has started, so it can no longer be changed.',
+    );
+    expect(rows()[0].querySelectorAll('button').length).toBe(0);
+  });
+
+  it('refreshes without closing the panel, the row or losing typed text', async () => {
+    const row = rows()[0].querySelector('details')!;
+    row.open = true;
+    await click('Change time', rows()[0]);
+    // a new booking panel is the one with text to lose
+    fixture.componentInstance['book']({
+      id: 2,
+      name: 'Dr. Aiman Rashid',
+      specialty: 'Family Medicine',
+      available_now: true,
+      next_available: null,
+    });
+    fixture.detectChanges();
+    await settle();
+    const reason = page.querySelector('textarea')!;
+    reason.value = 'Typed but not sent';
+    reason.dispatchEvent(new Event('input'));
+
+    comeBack();
+    http.expectOne('/api/doctors').flush([]);
+    http.expectOne('/api/consultations').flush([ONGOING, ...ITEMS.slice(1)]);
+    await settle();
+
+    expect(page.querySelector('textarea')).toBe(reason);
+    expect(reason.value).toBe('Typed but not sent');
+    expect(rows()[0].querySelector('details')).toBe(row);
+    expect(row.open).toBe(true);
+    expect(row.textContent).toContain('Ongoing');
+  });
+
+  it('keeps the list when a refresh fails', async () => {
+    comeBack();
+    const down = { status: 503, statusText: 'Down' };
+    http.expectOne('/api/doctors').flush({}, down);
+    http.expectOne('/api/consultations').flush({}, down);
+    await settle();
+
+    expect(rows().length).toBe(4);
+  });
+
+  it('leaves the private list alone once the login has expired', () => {
+    sessionStorage.setItem('healthlink.token', `x.${btoa(JSON.stringify({ exp: 1 }))}.x`);
+
+    comeBack();
+
+    http.expectOne('/api/doctors');
+    http.expectNone('/api/consultations');
+    sessionStorage.clear();
+  });
+});
+
+describe('Home on the half hour', () => {
+  beforeEach(() => vi.useFakeTimers({ now: new Date('2026-03-10T13:59:00+08:00') }));
+  afterEach(() => vi.useRealTimers());
+
+  it('reloads just after each half hour', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    TestBed.createComponent(Home);
+    const loaded = async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      TestBed.tick();
+      const requests = http.match((r) => r.url === '/api/consultations');
+      requests.forEach((r) => r.flush([]));
+      await vi.advanceTimersByTimeAsync(0);
+      return requests.length;
+    };
+    expect(await loaded()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(64_000); // 14:00:04
+    expect(await loaded()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1_000); // 14:00:05
+    expect(await loaded()).toBe(1);
+    await vi.advanceTimersByTimeAsync(30 * 60_000); // 14:30:05
+    expect(await loaded()).toBe(1);
+  });
 });

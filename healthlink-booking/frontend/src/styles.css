@@ -465,6 +465,15 @@ textarea {
   background: #e3f6ea;
   color: #066038;
 }
+.badge.ongoing {
+  background: var(--blue);
+  color: #fff;
+}
+.started {
+  margin: 0 1rem 1rem var(--row-indent);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
 .badge.off,
 .kind.off {
   background: #e8ebf0;

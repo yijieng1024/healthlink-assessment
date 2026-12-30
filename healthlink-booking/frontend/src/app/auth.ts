@@ -14,6 +14,16 @@ export class Auth {
     return sessionStorage.getItem(TOKEN_KEY);
   }
 
+  /** True only when the token says itself that its time is up. */
+  get expired(): boolean {
+    try {
+      const payload = this.token!.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(atob(payload)).exp * 1000 <= Date.now();
+    } catch {
+      return false; // not readable: let the server decide
+    }
+  }
+
   login(email: string, password: string) {
     const body = new HttpParams().set('username', email).set('password', password);
     return this.http

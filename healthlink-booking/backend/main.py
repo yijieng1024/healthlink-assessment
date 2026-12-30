@@ -304,10 +304,13 @@ class NewTime(BaseModel):
 
 def describe(row: sqlite3.Row, moment: datetime) -> dict:
     item = dict(row)
+    start = datetime.fromisoformat(item["start"])
     if item.pop("cancelled_at"):
         status = "Cancelled"
-    elif datetime.fromisoformat(item["start"]) + SLOT <= moment:
+    elif start + SLOT <= moment:
         status = "Completed"
+    elif start <= moment:
+        status = "Ongoing"
     else:
         status = "Scheduled"
     return {**item, "status": status}
@@ -426,7 +429,8 @@ def consultations(patient: Patient):
     with db() as con:
         rows = con.execute(SELECT_CONSULTATIONS + " ORDER BY c.start", (patient["id"],)).fetchall()
     items = [describe(row, moment) for row in rows]
-    # upcoming first (soonest on top), then completed and cancelled (latest on top)
-    upcoming = [i for i in items if i["status"] == "Scheduled"]
-    past = [i for i in items if i["status"] != "Scheduled"]
-    return upcoming + past[::-1]
+    # ongoing, then scheduled (soonest on top), then completed and cancelled (latest on top)
+    ongoing = [i for i in items if i["status"] == "Ongoing"]
+    scheduled = [i for i in items if i["status"] == "Scheduled"]
+    past = [i for i in items if i["status"] in ("Completed", "Cancelled")]
+    return ongoing + scheduled + past[::-1]

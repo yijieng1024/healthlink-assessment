@@ -14,7 +14,7 @@ export interface Consultation {
   start: string;
   type: 'chat' | 'video';
   reason: string;
-  status: 'Scheduled' | 'Completed' | 'Cancelled';
+  status: 'Scheduled' | 'Ongoing' | 'Completed' | 'Cancelled';
 }
 
 export interface Patient {

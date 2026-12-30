@@ -231,7 +231,7 @@ def test_status_and_order(client, monkeypatch):
 
     # the seeded 15:30 slot ends at 16:00
     monkeypatch.setattr(main, "now", lambda: NOW.replace(hour=15, minute=59))
-    assert client.get("/consultations", headers=headers).json()[0]["status"] == "Scheduled"
+    assert client.get("/consultations", headers=headers).json()[0]["status"] == "Ongoing"
     monkeypatch.setattr(main, "now", lambda: NOW.replace(hour=16, minute=0))
     assert client.get("/consultations", headers=headers).json()[0]["status"] == "Completed"
 
@@ -523,3 +523,44 @@ def test_failed_upgrade_says_how_to_reset(tmp_path, monkeypatch):
     con = sqlite3.connect(path)
     assert con.execute("SELECT reason FROM consultations").fetchall() == [("Kept",)]
     con.close()
+
+
+START_14 = datetime.fromisoformat(SLOT_14)
+
+
+@pytest.mark.parametrize(
+    "offset, status",
+    [
+        (timedelta(seconds=-1), "Scheduled"),
+        (timedelta(0), "Ongoing"),
+        (main.SLOT - timedelta(seconds=1), "Ongoing"),
+        (main.SLOT, "Completed"),
+    ],
+    ids=["second-before-start", "at-start", "second-before-end", "at-end"],
+)
+def test_status_around_the_slot(client, monkeypatch, offset, status):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+    monkeypatch.setattr(main, "now", lambda: START_14 + offset)
+
+    assert find(client, john, booking_id)["status"] == status
+
+
+def test_cancelled_booking_stays_cancelled_during_its_slot(client, monkeypatch):
+    john = auth(client)
+    booking_id = book(client, john).json()["id"]
+    cancel(client, john, booking_id)
+    monkeypatch.setattr(main, "now", lambda: START_14 + timedelta(minutes=10))
+
+    assert find(client, john, booking_id)["status"] == "Cancelled"
+
+
+def test_ongoing_comes_first(client, monkeypatch):
+    john = auth(client)
+    book(client, john)
+    cancel(client, john, book(client, john, start="2026-03-10T17:00:00+08:00").json()["id"])
+    monkeypatch.setattr(main, "now", lambda: START_14)
+
+    statuses = [i["status"] for i in client.get("/consultations", headers=john).json()]
+
+    assert statuses == ["Ongoing", "Scheduled", "Cancelled", "Completed", "Completed"]

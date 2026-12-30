@@ -53,16 +53,16 @@
         </p>
       </header>
 
-      @if (doctors.error()) {
+      @if (!doctorList() && doctors.error()) {
         <p class="state error" role="alert">
           Could not load the doctors.
           <button class="link" type="button" (click)="doctors.reload()">Try again</button>
         </p>
-      } @else if (!doctors.hasValue()) {
+      } @else if (!doctorList()) {
         <p class="state" role="status">Loading doctors…</p>
       } @else {
         <ul class="doctors">
-          @for (doctor of doctors.value(); track doctor.id) {
+          @for (doctor of doctorList(); track doctor.id) {
             <li class="doctor" [class.selected]="panel()?.doctor?.id === doctor.id">
               <span class="avatar large" aria-hidden="true">{{ initials(doctor.name) }}</span>
               <div class="doctor-info">
@@ -99,16 +99,16 @@
         <p class="muted">View your upcoming and past consultations.</p>
       </header>
 
-      @if (consultations.error()) {
+      @if (!consultationList() && consultations.error()) {
         <p class="state error" role="alert">
           Could not load your consultations.
           <button class="link" type="button" (click)="consultations.reload()">Try again</button>
         </p>
-      } @else if (!consultations.hasValue()) {
+      } @else if (!consultationList()) {
         <p class="state" role="status">Loading consultations…</p>
       } @else {
         <ul class="consultations">
-          @for (item of consultations.value(); track item.id) {
+          @for (item of consultationList(); track item.id) {
             <li>
               <details>
                 <summary>
@@ -130,6 +130,7 @@
                   </span>
                   <span
                     class="badge"
+                    [class.ongoing]="item.status === 'Ongoing'"
                     [class.done]="item.status === 'Completed'"
                     [class.off]="item.status === 'Cancelled'"
                   >
@@ -138,6 +139,11 @@
                   <app-icon class="chevron" name="chevronRight" />
                 </summary>
                 <p class="reason"><strong>Reason for visit:</strong> {{ item.reason }}</p>
+                @if (item.status === 'Ongoing') {
+                  <p class="started">
+                    This consultation has started, so it can no longer be changed.
+                  </p>
+                }
                 @if (canChange(item)) {
                   <div class="row-actions">
                     <button class="secondary" type="button" (click)="changeTime(item)">
