@@ -19,10 +19,12 @@ The first run takes about five minutes, because it pauses between downloads. The
 
 Rebuild after changing code: `docker compose build automation`.
 
-## Run locally (Python 3.14, from this folder)
+## Run without Docker
+Python 3.14, from this folder:
+
 ```bash
 python -m venv .venv          # Windows, if python is not found: py -3.14 -m venv .venv
-.venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate        # Windows. macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
 python main.py                # or: python main.py export

@@ -26,7 +26,7 @@ Backend (Python 3.14), in `backend/`:
 
 ```bash
 python -m venv .venv          # Windows, if python is not found: py -3.14 -m venv .venv
-.venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate        # Windows. macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest
 uvicorn main:app --reload     # http://localhost:8000, keeps running

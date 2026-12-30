@@ -24,3 +24,9 @@ docker compose down
 ```
 
 Log in with `john@example.com` / `demo1234`. The first automation run downloads every document and takes about five minutes. The READMEs in each folder explain the rest, including the tests.
+
+## Run without Docker
+Both tasks also run without Docker. You need Python 3.14, and for the booking frontend only, Node 24.15+ or 26. The steps are in each folder's README:
+
+- [healthlink-booking: Run without Docker](healthlink-booking/README.md#run-without-docker). The app then opens at http://localhost:4200 instead of 8088. Stop the Docker version first (`docker compose down`), because both use port 8000.
+- [automation-task: Run without Docker](automation-task/README.md#run-without-docker).
