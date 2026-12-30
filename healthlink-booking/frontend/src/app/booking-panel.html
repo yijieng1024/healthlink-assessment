@@ -68,8 +68,9 @@
         }
       </legend>
       <div class="when">
-        <label>
+        <label class="date-field">
           <span class="sr-only">Date</span>
+          <app-icon name="calendar" />
           <select name="date" (change)="changeDate($any($event.target).value)">
             @for (day of days; track day.value) {
               <option [value]="day.value" [selected]="day.value === date()">{{ day.label }}</option>

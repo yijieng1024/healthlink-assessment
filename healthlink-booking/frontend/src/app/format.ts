@@ -26,7 +26,12 @@ export const dayKey = (value: Date | string) => dayKeyFormat.format(new Date(val
 export const formatTime = (value: string) => timeFormat.format(new Date(value));
 
 export function formatWhen(value: string): string {
-  const day = dayKey(value) === dayKey(new Date()) ? 'Today' : dateFormat.format(new Date(value));
+  // Malaysia has no daylight saving, so tomorrow is always 24 hours ahead
+  const names = new Map([
+    [dayKey(new Date()), 'Today'],
+    [dayKey(new Date(Date.now() + 86_400_000)), 'Tomorrow'],
+  ]);
+  const day = names.get(dayKey(value)) ?? dateFormat.format(new Date(value));
   return `${day}, ${formatTime(value)}`;
 }
 

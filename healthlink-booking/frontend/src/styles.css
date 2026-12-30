@@ -10,6 +10,8 @@
   --soft: #f3f8fd;
   --panel: 448px;
   --topbar: 72px;
+  /* where the text of a consultation row starts: padding + icon + gap */
+  --row-indent: 4.2rem;
   font-family:
     'Segoe UI',
     system-ui,
@@ -61,7 +63,7 @@ button:disabled {
   cursor: default;
 }
 :focus-visible {
-  outline: 3px solid #f59e0b;
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 .sr-only {
@@ -303,8 +305,7 @@ textarea {
 }
 .logout:focus-visible {
   background: var(--red-soft);
-  outline: 2px solid var(--red);
-  outline-offset: -2px;
+  outline-offset: -3px;
 }
 
 /* main */
@@ -413,7 +414,7 @@ textarea {
   background: currentColor;
 }
 .available.later {
-  color: #92590a;
+  color: var(--muted);
 }
 
 .consultations summary {
@@ -476,7 +477,7 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  margin: 0 1rem 1rem 4.2rem;
+  margin: 0 1rem 1rem var(--row-indent);
 }
 .secondary {
   min-height: 2.25rem;
@@ -546,7 +547,7 @@ details[open] .chevron {
   transform: rotate(90deg);
 }
 .reason {
-  margin: 0 1rem 1rem 4.4rem;
+  margin: 0 1rem 1rem var(--row-indent);
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
   white-space: pre-line;
@@ -678,15 +679,34 @@ legend {
   color: var(--blue);
   font-size: 1.35rem;
 }
+/* own arrow, so there is room to the right of it */
+.when select {
+  appearance: none;
+  padding-right: 2.5rem;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b2a5b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    right 0.8rem center / 1rem no-repeat;
+}
+.date-field {
+  position: relative;
+}
+.date-field app-icon {
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+.date-field select {
+  padding-left: 2.4rem;
+}
 .note {
   display: flex;
   gap: 0.4rem;
   margin-top: 0.5rem;
   color: var(--muted);
   font-size: 0.75rem;
-}
-textarea:focus-visible {
-  outline-color: var(--blue);
 }
 textarea {
   display: block;
