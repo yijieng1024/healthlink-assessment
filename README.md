@@ -7,8 +7,18 @@ HealthLink is a fictional patient portal demo. This repository holds two indepen
 | [healthlink-booking](healthlink-booking/README.md) | Angular frontend + FastAPI backend |
 | [automation-task](automation-task/README.md) | Python command-line automation |
 
+## What you need
+- Git, and Docker with Compose 2.24 or later (Docker Desktop on Windows and macOS), running.
+- Ports 8000 and 8088 free. To use others, change `ports` in `docker-compose.yml`.
+- Only to run without Docker: Python 3.14, and Node 24.15+ or 26 for the frontend. On Windows, if `python` is not found, use `py -3.14` in its place.
+
+## Run with Docker
+From this folder:
+
 ```bash
 docker compose up --build            # frontend on http://localhost:8088, backend on http://localhost:8000
 docker compose run --rm automation   # runs the automation once and exits
 docker compose down
 ```
+
+Log in with `john@example.com` / `demo1234`. The first automation run downloads every document and takes about five minutes. The READMEs in each folder explain the rest, including the tests.

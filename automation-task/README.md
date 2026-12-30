@@ -15,11 +15,13 @@ docker compose run --rm automation            # process new documents
 docker compose run --rm automation export     # write data/approvals.csv (opens in Excel)
 docker compose run --rm --entrypoint python automation -m unittest -v
 ```
+The first run takes about five minutes, because it pauses between downloads. The tests print sample `WARNING` and `FAILED` lines on purpose; the last line says `OK`.
+
 Rebuild after changing code: `docker compose build automation`.
 
 ## Run locally (Python 3.14, from this folder)
 ```bash
-python -m venv .venv
+python -m venv .venv          # Windows, if python is not found: py -3.14 -m venv .venv
 .venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium

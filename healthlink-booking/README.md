@@ -25,20 +25,21 @@ A database from the first version is upgraded when the backend starts, and booki
 Backend (Python 3.14), in `backend/`:
 
 ```bash
-python -m venv .venv
+python -m venv .venv          # Windows, if python is not found: py -3.14 -m venv .venv
 .venv/Scripts/activate        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn main:app --reload     # http://localhost:8000
 pytest
+uvicorn main:app --reload     # http://localhost:8000, keeps running
 ```
+If PowerShell refuses to run the activate script, run `Set-ExecutionPolicy -Scope Process RemoteSigned` first. Port 8000 must be free, so stop the Docker version first.
 The database is `backend/healthlink.db` (set `DB_PATH` to change it). `JWT_SECRET` is read from the environment; the `.env` file is only used by Docker.
 
-Frontend (Node 24.15+ or 26), in `frontend/`:
+Frontend (Node 24.15+ or 26), in `frontend/`, in a second terminal while the backend runs:
 
 ```bash
 npm ci
+npm test       # stays open and re-runs on changes; Ctrl+C to stop
 npm start      # http://localhost:4200, /api/* proxied to http://localhost:8000
-npm test
 ```
 
 ## API routes
