@@ -1,0 +1,118 @@
+<dialog
+  #dialog
+  class="panel"
+  aria-labelledby="panel-title"
+  (close)="closed.emit()"
+  (keydown.escape)="holdWhileBusy($event)"
+>
+  <header class="panel-head">
+    <h2 id="panel-title">Book Consultation</h2>
+    <button
+      class="icon-button"
+      type="button"
+      aria-label="Close"
+      [disabled]="busy()"
+      (click)="close()"
+    >
+      <app-icon name="close" />
+    </button>
+    <p class="muted">Schedule a consultation with {{ doctor().name }}</p>
+  </header>
+
+  <div class="panel-doctor">
+    <span class="avatar large" aria-hidden="true">{{ initials(doctor().name) }}</span>
+    <div>
+      <h3>{{ doctor().name }}</h3>
+      <p class="muted"><app-icon name="stethoscope" />{{ doctor().specialty }}</p>
+      @if (doctor().available_now) {
+        <p class="available">Available now</p>
+      }
+    </div>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <fieldset>
+      <legend><span class="step">1</span>Consultation Type</legend>
+      <div class="types">
+        @for (option of types; track option.value) {
+          <label class="type" [class.selected]="form.controls.type.value === option.value">
+            <input type="radio" formControlName="type" [value]="option.value" />
+            <span class="type-icon"><app-icon [name]="option.icon" /></span>
+            <strong>{{ option.title }}</strong>
+            <span class="muted">{{ option.text }}</span>
+          </label>
+        }
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="step">2</span>Preferred Time</legend>
+      <div class="when">
+        <label>
+          <span class="sr-only">Date</span>
+          <select name="date" (change)="changeDate($any($event.target).value)">
+            @for (day of days; track day.value) {
+              <option [value]="day.value" [selected]="day.value === date()">{{ day.label }}</option>
+            }
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Time</span>
+          <select
+            formControlName="start"
+            [attr.aria-invalid]="submitted() && !form.controls.start.value"
+          >
+            <option value="" disabled>Select a time</option>
+            @if (slots.hasValue()) {
+              @for (slot of slots.value(); track slot) {
+                <option [value]="slot">{{ formatTime(slot) }}</option>
+              }
+            }
+          </select>
+        </label>
+      </div>
+      @if (slots.isLoading()) {
+        <p class="note" role="status">Loading free times…</p>
+      } @else if (slots.error()) {
+        <p class="error" role="alert">
+          Could not load the times.
+          <button class="link" type="button" (click)="slots.reload()">Try again</button>
+        </p>
+      } @else if (slots.hasValue() && !slots.value().length) {
+        <p class="note">No free times on this day. Please choose another date.</p>
+      } @else {
+        <p class="note">
+          <app-icon name="info" />Please select a time within the doctor's available hours.
+        </p>
+      }
+      @if (submitted() && !form.controls.start.value) {
+        <p class="error">Choose a time.</p>
+      }
+    </fieldset>
+
+    <fieldset>
+      <legend><span class="step">3</span><label for="reason">Reason for Visit</label></legend>
+      <textarea
+        id="reason"
+        rows="4"
+        formControlName="reason"
+        [maxLength]="limit"
+        placeholder="Fever and sore throat for 2 days..."
+        aria-describedby="reason-count"
+        [attr.aria-invalid]="submitted() && form.controls.reason.invalid"
+      ></textarea>
+      <p class="count" id="reason-count">{{ form.controls.reason.value.length }}/{{ limit }}</p>
+      @if (submitted() && form.controls.reason.invalid) {
+        <p class="error">Tell the doctor why you are visiting.</p>
+      }
+    </fieldset>
+
+    @if (error()) {
+      <p class="error banner-error" role="alert">{{ error() }}</p>
+    }
+    <button class="primary wide" type="submit" [disabled]="busy()">
+      <app-icon name="calendar" />{{ busy() ? 'Booking…' : 'Confirm Booking' }}
+    </button>
+    <p class="secure"><app-icon name="lock" />Your information is secure and confidential.</p>
+  </form>
+</dialog>

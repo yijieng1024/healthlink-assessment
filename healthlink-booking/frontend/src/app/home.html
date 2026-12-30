@@ -1,0 +1,149 @@
+<header class="topbar">
+  <app-logo />
+  <nav aria-label="Main">
+    <a class="tab" href="/" aria-current="page" (click)="$event.preventDefault()">
+      <app-icon name="home" />Home
+    </a>
+  </nav>
+  <button class="user" type="button" popovertarget="user-menu">
+    @if (me.hasValue()) {
+      <span class="avatar solid" aria-hidden="true">{{ initials(me.value().name) }}</span>
+      <span class="user-name"
+        ><strong>{{ me.value().name }}</strong
+        ><span>Patient</span></span
+      >
+    } @else {
+      <span>Account</span>
+    }
+    <app-icon name="chevronDown" />
+  </button>
+  <div id="user-menu" class="menu" popover>
+    <button type="button" (click)="auth.logout()">Log out</button>
+  </div>
+</header>
+
+<main [class.with-panel]="selected()">
+  <section class="hero">
+    <span class="hero-icon"><app-icon name="stethoscope" /></span>
+    <div>
+      <p class="eyebrow">Welcome to HealthLink</p>
+      <h1>Consult a Doctor</h1>
+      <p class="muted">Chat or video call with a licensed doctor, 9am–10pm daily.</p>
+    </div>
+  </section>
+
+  @if (success()) {
+    <p class="success" role="status">
+      {{ success() }}
+      <button class="icon-button" type="button" aria-label="Dismiss" (click)="success.set('')">
+        <app-icon name="close" />
+      </button>
+    </p>
+  }
+
+  <div class="columns">
+    <section class="card" aria-labelledby="doctors-title">
+      <header class="card-head">
+        <app-icon name="users" />
+        <h2 id="doctors-title">Available Doctors</h2>
+        <p class="muted">
+          Find the right doctor for your needs. All doctors are available for online consultations.
+        </p>
+      </header>
+
+      @if (doctors.error()) {
+        <p class="state error" role="alert">
+          Could not load the doctors.
+          <button class="link" type="button" (click)="doctors.reload()">Try again</button>
+        </p>
+      } @else if (!doctors.hasValue()) {
+        <p class="state" role="status">Loading doctors…</p>
+      } @else {
+        <ul class="doctors">
+          @for (doctor of doctors.value(); track doctor.id) {
+            <li class="doctor" [class.selected]="selected()?.id === doctor.id">
+              <span class="avatar large" aria-hidden="true">{{ initials(doctor.name) }}</span>
+              <div class="doctor-info">
+                <h3>{{ doctor.name }}</h3>
+                <p class="muted"><app-icon name="stethoscope" />{{ doctor.specialty }}</p>
+                @if (doctor.available_now) {
+                  <p class="available">Available now</p>
+                } @else if (doctor.next_available) {
+                  <p class="available later">Next: {{ formatWhen(doctor.next_available) }}</p>
+                } @else {
+                  <p class="available later">No free times this week</p>
+                }
+              </div>
+              <button
+                class="primary"
+                type="button"
+                [attr.aria-label]="'Book Consultation with ' + doctor.name"
+                (click)="book(doctor)"
+              >
+                <app-icon name="calendar" />Book Consultation
+              </button>
+            </li>
+          } @empty {
+            <li class="state">No doctors are listed yet.</li>
+          }
+        </ul>
+      }
+    </section>
+
+    <section class="card" aria-labelledby="consultations-title">
+      <header class="card-head">
+        <app-icon name="calendar" />
+        <h2 id="consultations-title">My Consultations</h2>
+        <p class="muted">View your upcoming and past consultations.</p>
+      </header>
+
+      @if (consultations.error()) {
+        <p class="state error" role="alert">
+          Could not load your consultations.
+          <button class="link" type="button" (click)="consultations.reload()">Try again</button>
+        </p>
+      } @else if (!consultations.hasValue()) {
+        <p class="state" role="status">Loading consultations…</p>
+      } @else {
+        <ul class="consultations">
+          @for (item of consultations.value(); track item.id) {
+            <li>
+              <details>
+                <summary>
+                  <span class="kind" [class.done]="item.status === 'Completed'">
+                    <app-icon [name]="item.type" />
+                  </span>
+                  <span class="summary-text">
+                    <strong>{{ item.doctor_name }}</strong>
+                    <span class="muted">
+                      {{ item.specialty }} · {{ item.type === 'chat' ? 'Chat' : 'Video Call' }}
+                    </span>
+                    <span class="muted"
+                      ><app-icon name="calendar" />{{ formatWhen(item.start) }}</span
+                    >
+                  </span>
+                  <span class="badge" [class.done]="item.status === 'Completed'">
+                    {{ item.status }}
+                  </span>
+                  <app-icon class="chevron" name="chevronRight" />
+                </summary>
+                <p class="reason"><strong>Reason for visit:</strong> {{ item.reason }}</p>
+              </details>
+            </li>
+          } @empty {
+            <li class="state">No consultations yet. Book one with a doctor.</li>
+          }
+        </ul>
+      }
+    </section>
+  </div>
+</main>
+
+@if (selected(); as doctor) {
+  <app-booking-panel
+    [doctor]="doctor"
+    (booked)="booked($event)"
+    (closed)="selected.set(null)"
+    (conflict)="doctors.reload()"
+  />
+}
